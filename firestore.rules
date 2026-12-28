@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Compound Interest: every player has one document, players/<their own number>, and nobody else can read or change it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /players/{uid} {
+      function own() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+      // Only these fields, no longer than a save can be, and with the time of the server.
+      function fits(d) {
+        return d.keys().hasOnly(['v', 'rev', 'run', 'finished', 'at'])
+          && d.keys().hasAll(['v', 'rev', 'run', 'finished', 'at'])
+          && d.v == 1
+          && d.rev is int && d.rev > 0
+          && d.run is string && d.run.size() <= 60000
+          && d.finished is string && d.finished.size() <= 60000
+          && d.at == request.time;
+      }
+
+      allow get, delete: if own();
+      allow create: if own() && fits(request.resource.data);
+      // The next number, or nothing: so a device that is behind cannot write over a save that it has not seen.
+      allow update: if own() && fits(request.resource.data) && request.resource.data.rev == resource.data.rev + 1;
+    }
+  }
+}
